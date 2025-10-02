@@ -29,7 +29,7 @@ if record.partner_id.id == 7:
         log(f"⚠️ No se encontró partner para el picking_type {record.picking_type_id.name}")
     else:
         order_lines_vals = []
-
+        
         for line in record.order_line:
             uom_name = line.product_uom.name
             producto_equivalente = False
@@ -38,14 +38,18 @@ if record.partner_id.id == 7:
             # Barriles
             if uom_name == "20L":
                 producto_equivalente = line.product_id.x_studio_equivalente_20l
-                cantidad = line.product_qty  # siempre 1 barril
-            elif uom_name == "30L":
+                cantidad = line.product_qty  # misma cantidad
+            elif uom_name == "29L":
                 producto_equivalente = line.product_id.x_studio_equivalente_30l
-                cantidad = line.product_qty  # siempre 1 barril
+                cantidad = line.product_qty
+            elif uom_name == "60L":
+                # 👇 Nuevo caso: 60L → 2 de 30L
+                producto_equivalente = line.product_id.x_studio_equivalente_30l
+                cantidad = line.product_qty * 2
             # Productos en unidades iguales (como latas)
             elif uom_name == "Unidades":
                 producto_equivalente = line.product_id.x_studio_equivalente_unidad
-                cantidad = line.product_qty  # misma cantidad que en el pedido de compra
+                cantidad = line.product_qty
 
             if producto_equivalente and producto_equivalente.exists():
                 order_lines_vals.append((0, 0, {
@@ -53,6 +57,7 @@ if record.partner_id.id == 7:
                     'product_uom_qty': cantidad,
                     'product_uom': producto_equivalente.uom_id.id,
                 }))
+         
             else:
                 log(f"⚠️ No se configuró equivalencia para {line.product_id.display_name} con UoM {uom_name}")
 
@@ -69,21 +74,22 @@ if record.partner_id.id == 7:
         # 🔹 Agregar/Actualizar línea IDB en el pedido de compra
         # ======================================================
         idb_product = env['product.product'].browse(3979)
-                    
-        excluded_product_ids = [16839, 5625, 5563, 4585, 5623,]  # IDs de productos que NO deben calcular IDB
         
         if idb_product:
             total_idb = 0.0
             for line in record.order_line:
-                if line.product_id.id in excluded_product_ids:
-                    continue  # saltar productos excluidos
+                # Saltar productos excluidos dinámicamente
+                if line.product_id.x_studio_excluir_calculo_de_idb:
+                    continue
         
                 if line.product_uom.name == "Unidades":
                     total_idb += line.product_qty * 0.36
                 elif line.product_uom.name == "20L":
                     total_idb += line.product_qty * 30.0
-                elif line.product_uom.name == "30L":
+                elif line.product_uom.name == "29L":
                     total_idb += line.product_qty * 48.0
+                elif line.product_uom.name == "60L":
+                    total_idb += line.product_qty * 96.0
         
             if total_idb > 0:
                 idb_line = record.order_line.filtered(lambda l: l.product_id.id == idb_product.id)
@@ -101,3 +107,4 @@ if record.partner_id.id == 7:
                             'product_uom': idb_product.uom_id.id,
                         })]
                     })
+
